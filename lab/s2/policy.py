@@ -58,9 +58,12 @@ def policy_queue(obs: Obs, mem: dict) -> int:
       * a burst that lasts less than one cold start
       * scaling down too eagerly, then paying the cold start again
     """
-    # Workers needed = keep up with current traffic + drain the backlog within one cold start.
+    # Workers needed = current traffic with headroom (it may keep rising while new workers
+    # boot) + drain the backlog within half a cold start.
     horizon = max(DECIDE_EVERY, obs.cold_s)
-    demand = obs.running + obs.waiting / horizon          # tasks/s
+    headroom = 1.75
+    drain_s = max(DECIDE_EVERY, 0.5 * obs.cold_s)
+    demand = headroom * obs.running + obs.waiting / drain_s     # tasks/s
     desired = math.ceil(demand / obs.capacity)
 
     # `desired` is a total (ready + starting), so workers already booting are not ordered twice.

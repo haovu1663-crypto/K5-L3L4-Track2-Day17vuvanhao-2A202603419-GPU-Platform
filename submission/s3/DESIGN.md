@@ -23,9 +23,9 @@ SnapTag giúp người bán hàng online tự động gắn danh mục cho ảnh
 
 Dự đoán GPU vỡ trước do thông lượng mỗi replica thấp và cold start dài.
 
-- **S1 (fixture, không phải số đo trên hệ thống của tôi):** [CẦN ĐIỀN: metric, giá trị, quyết định]
+- **S1 (fixture, không phải số đo trên hệ thống của tôi):** X_gpu = 2.500 img/s ở batch 256, p95 110 ms, T_cold 20 s. Quyết định: không dùng các số này để sizing hoặc để khẳng định X của SnapTag; sizing dùng giả định 2 rps mỗi GPU, W = 1,5 s và cold start 120 s, cần load test để xác nhận.
 - **S2:** p95 13 s khi scale theo queue so với 208 s khi scale theo CPU; chi phí 3.931 so với 48.251 (đơn vị theo S2). Quyết định: scale tầng GPU theo queue.
-- **S2, hệ số s và p95 chờ:** [CẦN ĐIỀN: giá trị và quyết định chịu ảnh hưởng]
+- **S2, đường scaling W1:** 1/2/4/8 process mất 3,79 / 2,54 / 1,65 / 1,72 s; Amdahl s ≈ 0,32, tức speedup tối đa khoảng 3,1 lần. Quyết định: không giả định tiền xử lý nhanh tuyến tính khi thêm process trong một replica. W1 không phải tiền xử lý của SnapTag và s đo theo số process (không phải số replica), nên cần đo trên chính ứng dụng trước khi chọn số process.
 
 ## 3. Sizing
 

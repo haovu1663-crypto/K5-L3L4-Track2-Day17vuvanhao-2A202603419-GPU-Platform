@@ -36,7 +36,7 @@ Nguồn số: [matrix.json](../../results/s2/matrix.json) · [scale_w1_processes
 
 *Threads – speedup 7.96.* Threads đạt speedup 7.96, gần bằng mức tối đa 8 lần, vì đây là tác vụ I/O-bound. Khi một thread gửi request đến server và phải chờ phản hồi khoảng 60 ms, thread đó không chiếm CPU liên tục mà chuyển sang trạng thái chờ. Trong thời gian đó, CPU có thể thực hiện công việc của các thread khác. Nhờ vậy, 8 thread có thể đồng thời chờ 8 request phản hồi từ server, giúp tận dụng thời gian chờ và tăng hiệu suất gần 8 lần so với chạy tuần tự.
 
-*Async – speedup 7.30.* Ban đầu dự đoán Async chỉ đạt speedup 1 là do hiểu nhầm rằng Async chỉ thực hiện được một công việc tại một thời điểm. Thực tế, Asyncio sử dụng event loop để quản lý nhiều coroutine. Khi một coroutine gửi request và gặp await để chờ phản hồi mạng, event loop có thể chuyển sang thực hiện coroutine khác thay vì phải chờ request trước hoàn thành. Vì vậy, nhiều request có thể được chờ đồng thời mà không cần tạo nhiều thread. Trong bài thử nghiệm này, nếu không thiết lập giới hạn riêng thì số request đồng thời có thể lên đến 8, tương ứng với 8 tác vụ được chạy. Speedup 7.30 cho thấy Async tận dụng thời gian chờ mạng rất hiệu quả, gần bằng Threads.
+*Async – speedup 7.30.* Ban đầu dự đoán Async chỉ đạt speedup 1 là do hiểu nhầm rằng Async chỉ thực hiện được một công việc tại một thời điểm. Thực tế, Asyncio sử dụng event loop để quản lý nhiều coroutine. Khi một coroutine gửi request và gặp await để chờ phản hồi mạng, event loop có thể chuyển sang thực hiện coroutine khác thay vì phải chờ request trước hoàn thành. Vì vậy, nhiều request có thể được chờ đồng thời mà không cần tạo nhiều thread. Số lượng request đồng thời phụ thuộc vào cách triển khai chương trình, chẳng hạn số lượng task được tạo và giới hạn Semaphore hoặc connection pool. Speedup 7.30 cho thấy Async tận dụng thời gian chờ mạng rất hiệu quả, gần bằng Threads.
 
 *Processes – speedup 3.31.* Mặc dù Processes cũng có thể tận dụng thời gian chờ mạng, nhưng việc tạo và quản lý nhiều process phát sinh chi phí lớn hơn Threads và Asyncio. Mỗi process có không gian bộ nhớ riêng, Python Interpreter riêng và cần thêm chi phí khởi tạo, giao tiếp giữa các process, phân phối tác vụ và thu thập kết quả. Trong khi đó, Threads chia sẻ bộ nhớ trong cùng process nên chi phí quản lý thấp hơn, còn Asyncio sử dụng một event loop để quản lý nhiều tác vụ mà không cần tạo process hoặc thread riêng cho từng request. Vì đây là tác vụ chủ yếu chờ server phản hồi, lợi thế xử lý song song bằng nhiều process không đủ bù đắp chi phí phát sinh, dẫn đến speedup chỉ đạt 3.31.
 
@@ -47,12 +47,12 @@ Công thức: `S(n) = 1 / (s + (1−s)/n)`, suy ra `s = (n/S − 1) / (n − 1)`
 | n | Thời gian (s) | S(n) | Hiệu suất | s |
 |---:|---:|---:|---:|---:|
 | 1 | 3.79 | 1.00 | 100% | — |
-| 2 | 2.54 | 1.49 | 75% | <!-- TODO --> |
-| 4 | 1.65 | 2.29 | 57% | <!-- TODO --> |
-| 8 | 1.72 | 2.20 | 27% | <!-- TODO --> |
+| 2 | 2.54 | 1.49 | 75% | 0.342 |
+| 4 | 1.65 | 2.29 | 57% | 0.249 |
+| 8 | 1.72 | 2.20 | 27% | 0.377 |
 
 **Nhận xét (s bạn chọn, vì sao n = 8 không hơn n = 4):**
-<!-- TODO: bạn viết -->
+Từ ba kết quả thực nghiệm, tôi chọn hệ số tuần tự trung bình s = (0.3423 + 0.2489 + 0.3766)/3 ≈ 0.3226. Khi đó, giới hạn speedup tối đa theo định luật Amdahl là 1/s ≈ 3.10 lần. Việc tăng từ 4 lên 8 worker không giúp tốc độ cải thiện vì chi phí điều phối, đồng bộ và tranh chấp tài nguyên tăng lên, khiến overhead lớn hơn lợi ích của việc bổ sung worker.
 
 ## 3. Autoscale: policy cpu so với policy queue
 
@@ -64,7 +64,11 @@ Seed 1167, `cold_s = 20` s. Đây là giá trị chưa lấy từ số đo S1 tr
 | queue | 13 | 930 | 3931 |
 
 **Vì sao policy cpu không phản ứng kịp:**
-<!-- TODO: bạn viết -->
+
+Policy CPU dựa vào mức sử dụng CPU để quyết định tăng hoặc giảm số lượng worker. Mặc dù worker đang bận 100% thời gian, CPU chỉ sử dụng 15%, thấp hơn mục tiêu 60%. Vì vậy, policy CPU có thể đánh giá hệ thống chưa cần mở rộng thêm worker hoặc thậm chí giảm worker nếu mức CPU thấp kéo dài. Điều này cho thấy CPU không phải lúc nào cũng phản ánh chính xác mức độ bận của hệ thống, đặc biệt với các tác vụ I/O-bound thường xuyên phải chờ mạng.
 
 **Đánh đổi của policy queue:**
-<!-- TODO: bạn viết -->
+
+Policy Queue dựa vào số lượng công việc đang chờ trong hàng đợi để quyết định tăng hoặc giảm worker. Ưu điểm là có thể phát hiện tình trạng backlog tăng và tự động mở rộng worker để xử lý công việc nhanh hơn, từ đó cải thiện thời gian phản hồi p95. Tuy nhiên, việc tăng số lượng worker làm tăng chi phí tài nguyên và tổng worker-seconds (thời gian sử dụng worker). Nếu mở rộng quá mức, chi phí vận hành sẽ tăng dù hiệu quả xử lý không cải thiện tương ứng.
+
+Policy Queue có khả năng phản ứng với lượng công việc tồn đọng tốt hơn policy CPU đối với workload I/O-bound. Khi queue tăng, hệ thống tự động tăng worker để giảm thời gian chờ và cải thiện p95 latency, nhưng phải đánh đổi bằng số worker-seconds cao hơn, đồng nghĩa với chi phí tài nguyên tăng.

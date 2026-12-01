@@ -1,0 +1,29 @@
+# Cần cài KEDA. Giả định queue là RabbitMQ.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: snaptag-inference
+spec:
+  scaleTargetRef:
+    name: snaptag-inference
+  minReplicaCount: 2
+  maxReplicaCount: 20              # đủ cho kịch bản tải gấp 3 (27,8 rps)
+  pollingInterval: 5
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300   # tránh tắt pod rồi phải chịu cold start lại
+  triggers:
+    - type: rabbitmq               # backlog mỗi replica
+      metadata:
+        queueName: snaptag-inference
+        mode: QueueLength
+        value: "1"                 # xấp xỉ 1,4 rps/replica x 1 s ngân sách chờ
+        hostFromEnv: AMQP_URL
+    - type: cron                   # làm nóng trước giờ đỉnh 20-22h
+      metadata:
+        timezone: Asia/Ho_Chi_Minh
+        start: "30 19 * * *"
+        end: "0 22 * * *"
+        desiredReplicas: "7"

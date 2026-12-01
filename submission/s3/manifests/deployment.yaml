@@ -1,0 +1,46 @@
+# Tầng suy luận GPU của SnapTag. Image là tên minh họa, chưa build.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: snaptag-inference
+  labels: {app: snaptag-inference}
+spec:
+  replicas: 2                      # mức tối thiểu; KEDA điều chỉnh sau đó
+  selector:
+    matchLabels: {app: snaptag-inference}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}   # cần dư 1 GPU khi rollout
+  template:
+    metadata:
+      labels: {app: snaptag-inference}
+    spec:
+      nodeSelector:
+        node.kubernetes.io/instance-type: g4dn.xlarge   # 1 x T4, 4 vCPU, 16 GiB
+      tolerations:
+        - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: inference
+          image: registry.example.com/snaptag/inference:1.0.0
+          ports:
+            - {name: http, containerPort: 8080}
+          env:
+            - name: AMQP_URL
+              valueFrom:
+                secretKeyRef: {name: snaptag-queue, key: url}   # Secret tạo ngoài repo
+          resources:
+            requests: {cpu: "3", memory: 12Gi, nvidia.com/gpu: 1}
+            limits: {memory: 12Gi, nvidia.com/gpu: 1}
+          startupProbe:            # cho tối đa 300 s để load model (cold start giả định 120 s)
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:          # /readyz chỉ trả 200 sau khi load weights và suy luận thử thành công
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            failureThreshold: 3

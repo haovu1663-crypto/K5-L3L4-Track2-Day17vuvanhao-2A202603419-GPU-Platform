@@ -1,0 +1,11 @@
+# Worker lấy việc từ queue; Service nội bộ dùng cho health check và thu metric.
+apiVersion: v1
+kind: Service
+metadata:
+  name: snaptag-inference
+  labels: {app: snaptag-inference}
+spec:
+  type: ClusterIP
+  selector: {app: snaptag-inference}
+  ports:
+    - {name: http, port: 80, targetPort: http}

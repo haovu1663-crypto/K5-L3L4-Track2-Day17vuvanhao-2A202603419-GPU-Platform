@@ -1,0 +1,56 @@
+# Section 3 · machine-readable half of your design. The checker recomputes every number here.
+# Your DESIGN file (Markdown, PDF, slides, a drawn diagram — your choice) explains WHY.
+app:
+  name: "SnapTag"
+  one_line: "Người bán hàng online dùng SnapTag để tự động gắn danh mục cho ảnh sản phẩm khi đăng bài."
+load:
+  peak_rps: 9.26       # 10,000 DAU × 20 request/người/ngày ÷ 86,400 × 4
+  peak_to_avg: 4
+  slo_p95_ms: 3000
+  assumption_why: "Ước lượng, chưa đo: 10.000 DAU × 20 request/người/ngày, đỉnh gấp 4 lần trung bình vào 20–22h. Cần kiểm bằng log hoặc load test."
+tiers:
+  - name: "preprocess"
+    kind: "Deployment"
+    bound: "cpu"
+    load_share: 1.0
+    per_replica_rps: 10      # giả định, chưa benchmark
+    target_util: 0.6
+    replicas_peak: 2
+    replicas_min: 2
+    latency_s: 0.1
+    in_flight: 0.93
+    cold_start_s: 10
+    scale_signal: "cpu"
+    gpu: {type: none, per_replica: 0, sharing: none}
+  - name: "inference"
+    kind: "Deployment"
+    bound: "gpu"
+    load_share: 1.0
+    per_replica_rps: 2       # giả định, chưa benchmark; cần ≥ 3 request đồng thời mỗi GPU
+    target_util: 0.7
+    replicas_peak: 7
+    replicas_min: 2
+    latency_s: 1.5
+    in_flight: 13.89
+    cold_start_s: 120
+    scale_signal: "queue_depth"
+    gpu: {type: "T4", per_replica: 1, sharing: dedicated}
+evidence:             # copy from YOUR results files; the checker compares
+  # from_s1 là FIXTURE (fixtures/s1_example.json), không phải số đo trên hệ thống của tôi
+  from_s1: {X_gpu_img_s: 2500.0, T_cold_s: 20.0}
+  from_s2: {queue_policy_p95_wait_s: 13, cpu_policy_p95_wait_s: 208}
+cost:                 # giá g4dn.xlarge on-demand us-east-1, nguồn DoiT, tra ngày 02/12/2026
+  gpu_hour_usd: 0.526
+  gpu_hours_per_day_min: 48
+  gpu_hours_per_day_peak: 168
+  usd_per_1k_requests: 0.179   # 68 GPU-giờ × 0.526 ÷ 200 nghìn request (autoscale on-demand)
+failure_modes:        # at least 3, specific to YOUR app
+  - what: "Queue dồn lúc đỉnh"
+    detect: "Tuổi message cũ nhất > 1 s liên tục 1 phút"
+    respond: "Scale up, từ chối bớt việc ưu tiên thấp; phòng bằng warm pool và scale trước 20h"
+  - what: "Ảnh quá lớn gây OOM GPU"
+    detect: "Có bất kỳ lỗi CUDA OOM hoặc OOMKilled"
+    respond: "Giảm batch, đưa ảnh lỗi vào dead-letter queue; giới hạn kích thước ảnh từ đầu"
+  - what: "Model mới gán sai danh mục"
+    detect: "Tỉ lệ người bán sửa nhãn > 15% trong 1 giờ"
+    respond: "Rollback; phát hành qua canary 5%"
